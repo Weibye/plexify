@@ -909,24 +909,30 @@ mod tests {
         assert_eq!(verdict.reasons()[0].source, Provenance::Assumed);
     }
 
-    /// A codec nobody has watched play is not a conformance the tool should
-    /// state flatly.
+    /// Plex has no Direct Play profile for VP9 on the Chromecast, so a VP9 file
+    /// costs a re-encode, and so does VP8. `targets/chromecast-gen2-3.toml` has
+    /// the evidence, and why it is not `observed`.
     #[test]
-    fn vp9_passes_the_chromecast_only_on_an_assumption() {
-        let mut probe = plexify_output();
-        probe.video = Some(VideoStream {
-            codec: Some("vp9".to_string()),
-            profile: Some("profile 0".to_string()),
-            ..plexify_output().video.unwrap()
-        });
+    fn vp8_and_vp9_cost_a_reencode_on_the_chromecast() {
+        for codec in ["vp8", "vp9"] {
+            let mut probe = plexify_output();
+            probe.video = Some(VideoStream {
+                codec: Some(codec.to_string()),
+                profile: None,
+                ..plexify_output().video.unwrap()
+            });
 
-        let verdict = evaluate(&probe, &chromecast());
+            let verdict = evaluate(&probe, &chromecast());
 
-        assert!(verdict.direct_plays(), "{:?}", claims(&verdict));
-        assert!(verdict
-            .unverified()
-            .iter()
-            .any(|f| f.field == Field::VideoCodec && f.value == "vp9"));
+            assert_eq!(
+                verdict.cost(),
+                Some(Cost::Reencode),
+                "{codec}: {:?}",
+                claims(&verdict)
+            );
+            assert_eq!(verdict.reasons()[0].field, Field::VideoCodec, "{codec}");
+            assert_eq!(verdict.reasons()[0].source, Provenance::Assumed, "{codec}");
+        }
     }
 
     /// Profile and level are not reported for a codec the client cannot decode
