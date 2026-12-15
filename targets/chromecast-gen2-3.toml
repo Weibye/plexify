@@ -24,11 +24,13 @@ max_ref_frames = { value = 8, source = "assumed", observed_up_to = 5, note = "a 
 observed = ["h264"]
 
 [video.codecs.rejects]
-# A 1080p VP9 WebM buffered until it was unwatchable. Plex's decision named the
-# codec, not a cap: "No direct play video profile exists for protocol http, with
-# container mkv, and video codec vp9", and the receiver's profile lists h264 as
-# its only direct-play video codec. That rules out VP8 too. Not observed under
-# D35: the video was transcoded rather than copied, and a session existed.
+# Plex Media Server's log on the Pi, 2026-11-19, for a 1080p VP9 WebM: "no direct
+# play video profile exists for http/mkv/vp9". That names the codec, not a cap.
+# The Pi then transcoded it and could not keep up. VP8 has never been tried: it
+# is listed because nothing shows it Direct Plays, and a needless re-encode is
+# cheaper than a stalled film. Not observed under D35: the video was transcoded
+# rather than copied, and a session existed. Observing it needs playback to stall
+# with no session in /status/sessions, at quality Original.
 assumed = ["vp8", "vp9"]
 
 [video.pixel_formats.accepts]
