@@ -23,7 +23,7 @@ plexify clean                                 # empty the queue, after asking
 
 - **FFmpeg and FFprobe** on `PATH`. `audit` and `scan --target` need FFprobe; `work` needs
   both. `apt install ffmpeg`, `brew install ffmpeg` or `winget install ffmpeg`.
-- **Rust 1.85** or newer to build it (`rust-version` in `Cargo.toml`). The test suite needs
+- **Rust 1.89** or newer to build it (`rust-version` in `Cargo.toml`). The test suite needs
   1.93.1, because `serial_test` does.
 
 ## Installation
