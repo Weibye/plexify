@@ -18,12 +18,17 @@ use crate::paths::to_forward_slashes;
 
 /// Read the record a fix run left behind.
 pub fn read_record(plan_file: &Path) -> Result<FixOutcome> {
-    let contents = fs::read_to_string(plan_file)
-        .with_context(|| format!("could not read the plan file {plan_file:?}"))?;
+    let contents = fs::read_to_string(plan_file).with_context(|| {
+        format!(
+            "could not read the plan file {}",
+            to_forward_slashes(plan_file)
+        )
+    })?;
 
     serde_json::from_str(&contents).with_context(|| {
         format!(
-            "could not read {plan_file:?} as a record of a completed run - it may be from an older version of plexify, or from a run that was interrupted before it finished"
+            "could not read {} as a record of a completed run - it may be from an older version of plexify, or from a run that was interrupted before it finished",
+            to_forward_slashes(plan_file)
         )
     })
 }
@@ -208,6 +213,7 @@ pub fn render(plan: &UndoPlan, outcome: Option<&FixOutcome>) -> String {
 mod tests {
     use super::*;
     use crate::commands::validate::{IssueKind, ValidationIssue, ValidationReport};
+    use crate::test_support::touch;
     use std::time::Duration;
     use tempfile::TempDir;
 
@@ -234,12 +240,6 @@ mod tests {
         let plan_file = root.join("fix-plan.json");
         let outcome = crate::fix::apply(&crate::fix::plan(&report), &plan_file).unwrap();
         (outcome, plan_file)
-    }
-
-    fn touch(root: &Path, relative: &str, contents: &str) {
-        let path = absolute(root, relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
     }
 
     #[test]

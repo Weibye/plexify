@@ -140,19 +140,16 @@ impl<'a> JobProcessor<'a> {
                     Operation::Remux { .. } => "remux",
                     Operation::Reencode { .. } => "re-encode",
                 };
-                info!("➕ Queueing {work} job for: {path:?}");
+                info!("➕ Queueing {work} job for: {path}");
             }
             JobProcessResult::OutputExists => {
-                info!("⏭️ Not queued, because its output already exists: {path:?}");
+                info!("⏭️ Not queued, because its output already exists: {path}");
             }
             JobProcessResult::AlreadyQueued => {
-                info!("⏭️ Not queued, because it already has a job: {path:?}");
+                info!("⏭️ Not queued, because it already has a job: {path}");
             }
             JobProcessResult::MissingSubtitle => {
-                warn!(
-                    "⚠️ SKIPPING: Missing subtitle file for '{:?}'",
-                    relative_path
-                );
+                warn!("⚠️ SKIPPING: Missing subtitle file for {path}");
             }
         }
     }
@@ -165,13 +162,13 @@ impl<'a> JobProcessor<'a> {
                 "mkv" => Ok(MediaFileType::Mkv),
                 "avi" => Ok(MediaFileType::Avi),
                 _ => Err(format!(
-                    "Unsupported file type. Only .webm, .mkv and .avi files are supported. Got: {:?}",
-                    file_path
+                    "Unsupported file type. Only .webm, .mkv and .avi files are supported. Got: {}",
+                    to_forward_slashes(file_path)
                 )),
             },
             None => Err(format!(
-                "File has no extension. Only .webm, .mkv and .avi files are supported: {:?}",
-                file_path
+                "File has no extension. Only .webm, .mkv and .avi files are supported: {}",
+                to_forward_slashes(file_path)
             )),
         }
     }
@@ -180,18 +177,10 @@ impl<'a> JobProcessor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::clear_encoding_env;
     use serial_test::serial;
     use std::fs;
     use tempfile::TempDir;
-
-    /// Clear the encoding environment variables so a test observes documented
-    /// defaults rather than whatever the developer's shell happens to export.
-    /// Only safe inside `#[serial(env)]` tests.
-    fn clear_encoding_env() {
-        std::env::remove_var("FFMPEG_PRESET");
-        std::env::remove_var("FFMPEG_CRF");
-        std::env::remove_var("FFMPEG_AUDIO_BITRATE");
-    }
 
     #[tokio::test]
     #[serial(env)]

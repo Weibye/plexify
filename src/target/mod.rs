@@ -10,6 +10,8 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::paths::to_forward_slashes;
+
 /// The envelopes that ship with plexify, by name.
 pub const BUILTIN_TARGETS: &[(&str, &str)] = &[
     (
@@ -244,9 +246,9 @@ impl PlaybackTarget {
 
     pub fn from_file(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
-            .with_context(|| format!("could not read target {}", path.display()))?;
+            .with_context(|| format!("could not read target {}", to_forward_slashes(path)))?;
 
-        Self::from_toml(&text).with_context(|| format!("target {}", path.display()))
+        Self::from_toml(&text).with_context(|| format!("target {}", to_forward_slashes(path)))
     }
 
     pub fn from_toml(text: &str) -> Result<Self> {
@@ -339,7 +341,8 @@ mod tests {
     }
 
     /// VP9 and yuvj420p on the Chromecast, and FLAC on the LG, are unverified.
-    /// If any of them ever reads as observed, someone has promoted a spec sheet.
+    /// If any of them ever reads as observed, someone has promoted a spec sheet
+    /// or a reading D35 does not accept.
     #[test]
     fn what_is_unverified_says_so() {
         let chromecast = PlaybackTarget::builtin("chromecast-gen2-3")
@@ -347,7 +350,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             chromecast.video.codecs.verdict("vp9"),
-            (true, Provenance::Assumed)
+            (false, Provenance::Assumed)
         );
         assert_eq!(
             chromecast.video.pixel_formats.verdict("yuvj420p"),

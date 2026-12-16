@@ -17,6 +17,7 @@ use tracing::{debug, warn};
 
 use crate::commands::validate::ValidationReport;
 use crate::ignore::is_media_extension;
+use crate::paths::to_forward_slashes;
 
 /// A rename that is going to be attempted, in library-relative form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,12 +255,16 @@ pub(crate) fn carry_out(
         // size cannot be read stays where it is, while one already moved
         // without it could never be checked by an undo.
         let moved = fs::metadata(&source)
-            .with_context(|| format!("could not read the size of {source:?}"))
+            .with_context(|| format!("could not read the size of {}", to_forward_slashes(&source)))
             .and_then(|file| rename(&source, &destination).map(|()| file.len()));
 
         match moved {
             Ok(size) => {
-                debug!("Renamed {:?} -> {:?}", source, destination);
+                debug!(
+                    "Renamed {} -> {}",
+                    to_forward_slashes(&source),
+                    to_forward_slashes(&destination)
+                );
                 if let Some(parent) = source.parent() {
                     if destination.parent() != Some(parent) {
                         source_directories.push(parent.to_path_buf());
@@ -271,7 +276,11 @@ pub(crate) fn carry_out(
                 });
             }
             Err(error) => {
-                warn!("Failed to rename {:?}: {}", source, error);
+                warn!(
+                    "Failed to rename {}: {}",
+                    to_forward_slashes(&source),
+                    error
+                );
                 failed.push(FailedMove {
                     attempted: planned.clone(),
                     error: format!("{error:#}"),
@@ -315,22 +324,35 @@ pub(crate) fn rename(source: &Path, destination: &Path) -> Result<()> {
     // two destinations that differ only in case are one file. `fs::rename`
     // would replace it without a word.
     if destination.exists() && !is_same_file(source, destination) {
-        anyhow::bail!("{destination:?} already exists; it will not be overwritten");
+        anyhow::bail!(
+            "{} already exists; it will not be overwritten",
+            to_forward_slashes(destination)
+        );
     }
 
     if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("could not create directory {parent:?}"))?;
+        fs::create_dir_all(parent).with_context(|| {
+            format!("could not create directory {}", to_forward_slashes(parent))
+        })?;
     }
 
-    fs::rename(source, destination)
-        .with_context(|| format!("could not move {source:?} to {destination:?}"))
+    fs::rename(source, destination).with_context(|| {
+        format!(
+            "could not move {} to {}",
+            to_forward_slashes(source),
+            to_forward_slashes(destination)
+        )
+    })
 }
 
 pub(crate) fn write_plan(plan: &impl Serialize, plan_file: &Path) -> Result<()> {
     let contents = serde_json::to_string_pretty(plan)?;
-    write_new(plan_file, &contents)
-        .with_context(|| format!("could not write the plan to {plan_file:?}"))
+    write_new(plan_file, &contents).with_context(|| {
+        format!(
+            "could not write the plan to {}",
+            to_forward_slashes(plan_file)
+        )
+    })
 }
 
 /// Write a file that must not already exist.
@@ -347,8 +369,12 @@ fn write_new(path: &Path, contents: &str) -> std::io::Result<()> {
 
 fn write_outcome(outcome: &FixOutcome, plan_file: &Path) -> Result<()> {
     let contents = serde_json::to_string_pretty(outcome)?;
-    fs::write(plan_file, contents)
-        .with_context(|| format!("could not write the outcome to {plan_file:?}"))
+    fs::write(plan_file, contents).with_context(|| {
+        format!(
+            "could not write the outcome to {}",
+            to_forward_slashes(plan_file)
+        )
+    })
 }
 
 /// The files that belong to a media file, and where they go when it moves.
@@ -502,6 +528,7 @@ fn is_empty(directory: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::commands::validate::{IssueKind, ValidationIssue};
+    use crate::test_support::touch;
     use std::time::Duration;
     use tempfile::TempDir;
 
@@ -525,12 +552,6 @@ mod tests {
         }
     }
 
-    fn touch(root: &Path, relative: &str) {
-        let path = absolute(root, relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "").unwrap();
-    }
-
     #[test]
     fn moves_a_file_to_its_canonical_path() {
         let temp = TempDir::new().unwrap();
@@ -538,6 +559,7 @@ mod tests {
         touch(
             root,
             "Series/Elementary/Season 6/Elementary - S06E08 Sand Trap.mkv",
+            "",
         );
 
         let report = report(
@@ -567,8 +589,8 @@ mod tests {
     fn refuses_to_overwrite_a_file_that_is_already_there() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
-        touch(root, "Series/Show/Season 01/Show - S01E01 - Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
+        touch(root, "Series/Show/Season 01/Show - S01E01 - Pilot.mkv", "");
 
         let report = report(
             root,
@@ -600,8 +622,9 @@ mod tests {
         touch(
             root,
             "Series/Show/Season 01 - The Arc/Show - S01E01 - Pilot.mkv",
+            "",
         );
-        touch(root, "Series/Show/Season 1/Show - S01E01 - Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 - Pilot.mkv", "");
 
         let destination = "Series/Show/Season 01/Show - S01E01 - Pilot.mkv";
         let report = report(
@@ -633,7 +656,7 @@ mod tests {
     fn corrects_a_marker_that_differs_only_in_case() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 01/Show - s01e01 - Pilot.mkv");
+        touch(root, "Series/Show/Season 01/Show - s01e01 - Pilot.mkv", "");
 
         let report = report(
             root,
@@ -683,7 +706,7 @@ mod tests {
     fn reports_a_directory_it_emptied_without_removing_it() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
 
         let report = report(
             root,
@@ -706,8 +729,8 @@ mod tests {
     fn leaves_a_directory_off_the_emptied_list_when_something_remains() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
-        touch(root, "Series/Show/Season 1/artwork.tmp");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
+        touch(root, "Series/Show/Season 1/artwork.tmp", "");
 
         let report = report(
             root,
@@ -726,7 +749,7 @@ mod tests {
     fn writes_the_plan_before_moving_anything() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
 
         let report = report(
             root,
@@ -759,7 +782,7 @@ mod tests {
     fn never_overwrites_an_existing_plan_file() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
         let plan_file = root.join("plan.json");
         fs::write(&plan_file, "an earlier run's record").unwrap();
 
@@ -800,7 +823,7 @@ mod tests {
     fn planning_alone_changes_nothing() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
 
         let report = report(
             root,
@@ -822,8 +845,8 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
         let show = "Series/Super Best Friends Play - FFX";
-        touch(root, &format!("{show}/Play - S01E13 (1080p60).webm"));
-        touch(root, &format!("{show}/Play - S01E13 (1080p60).vtt"));
+        touch(root, &format!("{show}/Play - S01E13 (1080p60).webm"), "");
+        touch(root, &format!("{show}/Play - S01E13 (1080p60).vtt"), "");
 
         let report = report(
             root,
@@ -845,9 +868,9 @@ mod tests {
     fn a_language_tagged_subtitle_keeps_its_tag() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.en.srt");
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.nfo");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.en.srt", "");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.nfo", "");
 
         let report = report(
             root,
@@ -871,9 +894,9 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
         let season = "Series/Show/Season 1";
-        touch(root, &format!("{season}/Show - S01E01 Pilot.mkv"));
+        touch(root, &format!("{season}/Show - S01E01 Pilot.mkv"), "");
         for suffix in ["eng.srt", "eng.forced.srt", "eng.2.srt", "eng.ass", "srt"] {
-            touch(root, &format!("{season}/Show - S01E01 Pilot.{suffix}"));
+            touch(root, &format!("{season}/Show - S01E01 Pilot.{suffix}"), "");
         }
 
         let report = report(
@@ -903,8 +926,8 @@ mod tests {
     fn another_video_sharing_a_stem_is_not_dragged_along() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mp4");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mp4", "");
 
         let report = report(
             root,
@@ -924,10 +947,10 @@ mod tests {
     fn a_blocked_subtitle_holds_back_the_video_too() {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv");
-        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.srt");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.mkv", "");
+        touch(root, "Series/Show/Season 1/Show - S01E01 Pilot.srt", "");
         // Something already occupies where the subtitle would go.
-        touch(root, "Series/Show/Season 01/Show - S01E01 - Pilot.srt");
+        touch(root, "Series/Show/Season 01/Show - S01E01 - Pilot.srt", "");
 
         let report = report(
             root,
@@ -955,9 +978,13 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
         let season = "Series/Show/Season 1";
-        touch(root, &format!("{season}/Show - S01E01 Pilot.mkv"));
-        touch(root, &format!("{season}/Show - S01E01 Pilot.Part2.mkv"));
-        touch(root, &format!("{season}/Show - S01E01 Pilot.Part2.en.srt"));
+        touch(root, &format!("{season}/Show - S01E01 Pilot.mkv"), "");
+        touch(root, &format!("{season}/Show - S01E01 Pilot.Part2.mkv"), "");
+        touch(
+            root,
+            &format!("{season}/Show - S01E01 Pilot.Part2.en.srt"),
+            "",
+        );
 
         let report = report(
             root,
@@ -991,6 +1018,7 @@ mod tests {
         touch(
             root,
             "Series/Elementary/Season 6/Elementary - S06E08 Sand Trap.mkv",
+            "",
         );
 
         // What `validate` produces when pointed at the season directory: paths
@@ -1039,7 +1067,7 @@ mod tests {
             "Series/S01E01/Season 01/S01E01 - x.mkv",
             "Anime/Cowboy Bebop/Cowboy Bebop - s01e05 - Ballad.mkv",
         ] {
-            touch(root, path);
+            touch(root, path, "");
         }
 
         let first = apply(&plan(&assess_tree(root)), &root.join("first.json")).unwrap();

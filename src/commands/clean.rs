@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use tokio::fs as async_fs;
 
 use crate::job::Job;
+use crate::paths::to_forward_slashes;
 use crate::queue::{heartbeat_path_for, is_stale, JobQueue, QueueDirectory, STALE_AFTER};
 
 /// Command to empty a work root's queue directories.
@@ -94,7 +95,7 @@ pub enum JobIdentity {
 impl fmt::Display for JobIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            JobIdentity::Input(path) => write!(f, "{}", path.display()),
+            JobIdentity::Input(path) => write!(f, "{}", to_forward_slashes(path)),
             JobIdentity::Unreadable(name) => write!(f, "{name} (unreadable job file)"),
         }
     }
@@ -292,7 +293,7 @@ impl CleanCommand {
         if plan.is_empty() {
             eprintln!(
                 "Nothing to clean: {} holds no queue directories.",
-                self.work_root.display()
+                to_forward_slashes(&self.work_root)
             );
             return Ok(CleanOutcome::NothingToDo);
         }
@@ -435,7 +436,10 @@ impl CleanCommand {
         // current working directory. A user who is about to delete the wrong
         // queue is almost always in the wrong directory, and this is the line
         // that says so.
-        out.push_str(&format!("Work root: {}\n\n", self.work_root.display()));
+        out.push_str(&format!(
+            "Work root: {}\n\n",
+            to_forward_slashes(&self.work_root)
+        ));
         out.push_str("clean will permanently delete:\n\n");
 
         for directory in &plan.directories {
@@ -509,14 +513,19 @@ async fn job_files(directory: &Path) -> Result<Option<Vec<PathBuf>>> {
     let mut entries = match async_fs::read_dir(directory).await {
         Ok(entries) => entries,
         Err(e) if crate::queue::is_absent(&e) => return Ok(None),
-        Err(e) => return Err(anyhow!("Could not read {directory:?}: {e}")),
+        Err(e) => {
+            return Err(anyhow!(
+                "Could not read {}: {e}",
+                to_forward_slashes(directory)
+            ))
+        }
     };
 
     let mut paths = Vec::new();
     while let Some(entry) = entries
         .next_entry()
         .await
-        .with_context(|| format!("Could not read {directory:?}"))?
+        .with_context(|| format!("Could not read {}", to_forward_slashes(directory)))?
     {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) == Some("job") && path.is_file() {
@@ -557,7 +566,7 @@ fn identify(job_file: &Path, job: Option<&Job>) -> JobIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job::{Job, MediaFileType, Operation, PostProcessingSettings, QualitySettings};
+    use crate::test_support::mkv_reencode;
     use tempfile::TempDir;
 
     /// Says yes, and records that it was asked.
@@ -606,7 +615,7 @@ mod tests {
             true
         }
         fn ask(&mut self, _question: &str) -> Result<bool> {
-            let job = job_for("/media/ClaimedLate.mkv");
+            let job = mkv_reencode("/media/ClaimedLate.mkv", Path::new("/media"));
             let path = self
                 .work_root
                 .join(QueueDirectory::InProgress.on_disk_name())
@@ -635,17 +644,6 @@ mod tests {
         }
     }
 
-    fn job_for(input: &str) -> Job {
-        Job::new(
-            PathBuf::from(input),
-            MediaFileType::Mkv,
-            Operation::Reencode { channels: None },
-            QualitySettings::default(),
-            PostProcessingSettings::default(),
-            Path::new("/media"),
-        )
-    }
-
     /// A work root with one job in each of the four directories.
     async fn populated_work_root() -> TempDir {
         let temp = TempDir::new().unwrap();
@@ -658,7 +656,7 @@ mod tests {
             (QueueDirectory::Completed, "/media/Done.mkv"),
             (QueueDirectory::Failed, "/media/Broken.mkv"),
         ] {
-            let mut job = job_for(input);
+            let mut job = mkv_reencode(input, Path::new("/media"));
             if directory == QueueDirectory::Failed {
                 job.attempts = 3;
                 job.last_error = Some("ffmpeg exited with 1".to_string());
@@ -893,7 +891,7 @@ mod tests {
         let queue = JobQueue::new(temp.path().to_path_buf(), temp.path().to_path_buf());
         queue.init().await.unwrap();
 
-        let job = job_for("/media/Stranded.mkv");
+        let job = mkv_reencode("/media/Stranded.mkv", Path::new("/media"));
         let path = queue.in_progress_dir.join(job.job_filename());
         async_fs::write(&path, serde_json::to_string_pretty(&job).unwrap())
             .await
@@ -971,7 +969,7 @@ mod tests {
         let queue = JobQueue::new(temp.path().to_path_buf(), temp.path().to_path_buf());
         queue.init().await.unwrap();
 
-        let job = job_for("/media/Waiting.mkv");
+        let job = mkv_reencode("/media/Waiting.mkv", Path::new("/media"));
         async_fs::write(
             queue.queue_dir.join(job.job_filename()),
             serde_json::to_string_pretty(&job).unwrap(),
@@ -1099,7 +1097,7 @@ mod tests {
         write_unreadable_job(&queue, QueueDirectory::Failed).await;
         // A readable one beside it, so this is about the report being complete
         // rather than about it being empty.
-        let readable = job_for("/media/Broken.mkv");
+        let readable = mkv_reencode("/media/Broken.mkv", Path::new("/media"));
         async_fs::write(
             queue.failed_dir.join(readable.job_filename()),
             serde_json::to_string_pretty(&readable).unwrap(),
