@@ -603,6 +603,27 @@ pub fn download_marker(filename: &str) -> Option<String> {
     parse::download_marker(filename)
 }
 
+/// Whether a directory is one of the folders Plex files a show's extras in -
+/// `Featurettes`, `Trailers` - rather than episodes, wherever it sits below the
+/// series directory. Plex matches the names without regard to case.
+///
+/// `Extras` is not one of them: Plex does not list it, and plexify keeps it.
+pub fn is_extras_directory(name: &str) -> bool {
+    const PLEX_EXTRAS: [&str; 8] = [
+        "Behind The Scenes",
+        "Deleted Scenes",
+        "Featurettes",
+        "Interviews",
+        "Scenes",
+        "Shorts",
+        "Trailers",
+        "Other",
+    ];
+    PLEX_EXTRAS
+        .iter()
+        .any(|extras| extras.eq_ignore_ascii_case(name))
+}
+
 /// What should happen to a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Assessment {

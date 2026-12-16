@@ -613,7 +613,14 @@ on every season, not only on one with gaps.
 - A season missing its first or last episodes reports clean except for that line.
 - A `.part` or `.ytdl` is named but not probed and does not hold its episode, because Plex does
   not list it.
+- Specials report no missing episodes, because TVDB numbers season 0 sparsely in nearly every
+  show. Files that share a number or will not play whole are still named there.
+- A file in one of Plex's extras folders (`naming::is_extras_directory`) is not an episode,
+  whatever its marker says. `Extras` is not one of them.
+- A double-episode fragment, `S01E01-E02 … .f137.mp4`, holds only its first number.
 - Guarded by `a_season_numbered_from_where_the_last_ended_is_not_missing_its_start`,
   `every_season_says_what_its_files_cannot_show`,
-  `a_half_episode_is_not_a_second_copy_of_the_whole_one` and
+  `a_half_episode_is_not_a_second_copy_of_the_whole_one`,
+  `specials_are_not_missing_the_numbers_between_them`,
+  `an_extra_in_a_plex_extras_folder_is_not_an_episode` and
   `the_ffx_show_is_reported_as_it_was_found`.

@@ -11,7 +11,8 @@ use tracing::info;
 
 use crate::ignore::{is_media_file, IgnoreFilter};
 use crate::naming::{
-    download_marker, parse, scope_for, sort_key, LibraryRoot, MediaName, Scope, Unresolvable,
+    download_marker, is_extras_directory, parse, scope_for, sort_key, LibraryRoot, MediaName,
+    Scope, Unresolvable,
 };
 use crate::paths::to_forward_slashes;
 use crate::probe::{probe_all, MediaProbe};
@@ -122,7 +123,11 @@ impl Season {
     ///
     /// Only between them: a season that starts at E62 is how a show numbered
     /// across seasons looks, and nothing in the files says where a season ends.
+    /// Never for specials, which TVDB numbers sparsely in nearly every show.
     pub fn missing(&self) -> Vec<u32> {
+        if self.number == 0 {
+            return Vec::new();
+        }
         (self.first()..=self.last())
             .filter(|&episode| !self.listed(episode).any(|_| true))
             .collect()
@@ -193,7 +198,8 @@ enum Placement {
     },
     /// Under `Series/` or `Anime/`, but the name says no whole episode.
     Unplaced,
-    /// A film, or outside the library roots.
+    /// A film, an extra in one of Plex's extras folders, or outside the
+    /// library roots.
     NotAnEpisode,
 }
 
@@ -210,7 +216,12 @@ fn place(relative: &str) -> Placement {
         .next()
         .and_then(LibraryRoot::from_component)
         .is_some_and(|root| root.is_episodic());
-    if !episodic {
+    // Below the series directory, so a show called `Trailers` is still a show.
+    let directories: Vec<&str> = relative.split('/').collect();
+    let in_extras = directories
+        .get(2..directories.len().saturating_sub(1))
+        .is_some_and(|below_series| below_series.iter().any(|d| is_extras_directory(d)));
+    if !episodic || in_extras {
         return Placement::NotAnEpisode;
     }
 
@@ -680,6 +691,44 @@ mod tests {
             unplaced,
             vec!["Anime/Shingeki no Kyojin/Season 01/Shingeki no Kyojin - S01E13.5 - [1080p].mkv"]
         );
+    }
+
+    #[test]
+    fn specials_are_not_missing_the_numbers_between_them() {
+        let pilot = "Series/Charmed/Specials/Charmed - S00E01 - Unaired Pilot.mkv";
+        let season = only_season(vec![
+            whole(pilot.into()),
+            whole("Series/Charmed/Specials/Charmed - S00E09 - Reunion.mkv".into()),
+            (pilot.replace(".mkv", ".avi"), Some(vec![Problem::NoSound])),
+        ]);
+
+        assert!(season.missing().is_empty());
+        assert_eq!(season.shared().len(), 1, "{season:#?}");
+        assert_eq!(season.broken().count(), 1, "{season:#?}");
+    }
+
+    #[test]
+    fn an_extra_in_a_plex_extras_folder_is_not_an_episode() {
+        let season = only_season(vec![
+            whole("Series/Charmed/Season 06/Charmed - S06E17 - X.avi".into()),
+            whole("Series/Charmed/Season 06/Featurettes/Charmed - S06E18 - Making Of.mkv".into()),
+            whole("Series/Charmed/Featurettes/Charmed - S06E18 - Cast.mkv".into()),
+            whole("Series/Charmed/Season 06/Charmed - S06E19 - Y.avi".into()),
+        ]);
+        assert_eq!(season.missing(), vec![18]);
+
+        // `Extras` is not one of Plex's extras folders, so Plex lists the file.
+        let season = only_season(vec![
+            whole("Series/Charmed/Season 06/Charmed - S06E17 - X.avi".into()),
+            whole("Series/Charmed/Season 06/Extras/Charmed - S06E18 - Z.mkv".into()),
+        ]);
+        assert!(season.missing().is_empty());
+
+        // Nor is a show's own name.
+        let season = only_season(vec![whole(
+            "Series/Trailers/Season 01/Trailers - S01E01 - Pilot.mkv".into(),
+        )]);
+        assert_eq!(season.files.len(), 1);
     }
 
     #[test]
