@@ -2,7 +2,7 @@
 name = "plexify"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Standardises a Plex library: names files the way Plex reads them and converts what its clients cannot Direct Play"
 license = "MIT"
 readme = "README.md"
